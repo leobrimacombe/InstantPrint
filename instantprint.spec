@@ -35,7 +35,7 @@ for pkg in (
 # uvicorn/fastapi chargent des sous-modules dynamiquement -> imports cachés.
 hiddenimports += collect_submodules("uvicorn")
 hiddenimports += collect_submodules("fastapi")
-hiddenimports += ["main", "repair", "updater", "version", "anyio", "multipart"]
+hiddenimports += ["main", "repair", "miniature", "ctm", "updater", "version", "anyio", "multipart", "lzma"]
 
 # Nos propres fichiers : le frontend et le code backend.
 datas += [

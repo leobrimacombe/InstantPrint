@@ -26,6 +26,10 @@ def _p(stage: str, percent: int) -> None:
 
 def _load(path: str) -> trimesh.Trimesh:
     """Charge n'importe quel format et force un mesh unique (pas une Scene)."""
+    if str(path).lower().endswith(".ctm"):
+        from ctm import load_ctm
+        v, f = load_ctm(path)
+        return trimesh.Trimesh(v, f, process=True)
     m = trimesh.load(path, process=True, force="mesh")
     if isinstance(m, trimesh.Scene):
         m = m.to_geometry()
@@ -594,7 +598,29 @@ def convex_hull(path: str) -> trimesh.Trimesh:
     return _load(path).convex_hull
 
 
+def miniature_remesh(path: str, size_mm: float = 150.0, detail_mm: float = 0.1,
+                     close_mm: float = 0.6, min_thick_mm: float = 0.4) -> trimesh.Trimesh:
+    from miniature import miniature
+    return miniature(path, size_mm=size_mm, detail_mm=detail_mm,
+                     close_mm=close_mm, min_thick_mm=min_thick_mm)
+
+
 METHODS = {
+    "miniature": {
+        "fn": miniature_remesh,
+        "label": "Miniature — impression fidèle ⭐",
+        "desc": "Pour les modèles de jeu (Star Citizen…) : vitres transformées en murs, intérieur rempli, surface posée EXACTEMENT sur l'original (pas d'effet voxel), arêtes vives conservées, parties trop fines épaissies. Sortie à la taille finale, en mm.",
+        "params": [
+            {"name": "size_mm", "label": "Taille finale (mm, plus grande dimension)",
+             "type": "float", "default": 150, "min": 30, "max": 400, "step": 5},
+            {"name": "detail_mm", "label": "Précision (mm, bas = + fin, + lent)",
+             "type": "float", "default": 0.1, "min": 0.05, "max": 0.4, "step": 0.01},
+            {"name": "min_thick_mm", "label": "Épaisseur mini des parties fines (mm)",
+             "type": "float", "default": 0.4, "min": 0, "max": 1.5, "step": 0.05},
+            {"name": "close_mm", "label": "Bouchage des trous (mm)",
+             "type": "float", "default": 0.6, "min": 0, "max": 3, "step": 0.1},
+        ],
+    },
     "ultra": {
         "fn": winding_remesh,
         "label": "Ultra — Winding Numbers ⭐",

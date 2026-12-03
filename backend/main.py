@@ -21,7 +21,7 @@ from version import __version__
 app = FastAPI(title="InstantPrint")
 
 # Formats lisibles par trimesh
-ALLOWED = {".stl", ".obj", ".ply", ".glb", ".gltf", ".off", ".3mf", ".dae"}
+ALLOWED = {".stl", ".ctm", ".obj", ".ply", ".glb", ".gltf", ".off", ".3mf", ".dae"}
 
 # Dossier temporaire pour les résultats (token -> chemin)
 WORK = Path(tempfile.gettempdir()) / "instantprint_jobs"
@@ -59,6 +59,21 @@ def list_methods():
     }
 
 
+def _store_upload(data: bytes, job: str, ext: str) -> Path:
+    """Écrit le fichier reçu. Un .ctm (format OpenCTM des rips de jeu) est
+    converti tout de suite en .stl : toutes les méthodes peuvent le lire."""
+    in_path = WORK / f"{job}_in{ext}"
+    in_path.write_bytes(data)
+    if ext == ".ctm":
+        stl_path = WORK / f"{job}_in.stl"
+        try:
+            repair._load(str(in_path)).export(str(stl_path))
+        finally:
+            in_path.unlink(missing_ok=True)
+        return stl_path
+    return in_path
+
+
 @app.post("/api/inspect")
 async def inspect(file: UploadFile = File(...)):
     """Analyse le modèle dès l'upload : stats + aperçu 3D immédiat.
@@ -69,8 +84,8 @@ async def inspect(file: UploadFile = File(...)):
         raise HTTPException(400, f"Format non supporté : {ext}. Acceptés : {sorted(ALLOWED)}")
     job = uuid.uuid4().hex[:12]
     in_path = WORK / f"{job}_in{ext}"
-    in_path.write_bytes(await file.read())
     try:
+        in_path = await run_in_threadpool(_store_upload, await file.read(), job, ext)
         mesh = await run_in_threadpool(repair._load, str(in_path))
         before = repair.stats(mesh)
         prev_path = WORK / f"{job}_before.stl"
@@ -97,6 +112,9 @@ async def do_repair(
     alpha_mm: float = Form(1.0),
     offset_mm: float = Form(0.25),
     depth: int = Form(9),
+    size_mm: float = Form(150.0),
+    detail_mm: float = Form(0.1),
+    min_thick_mm: float = Form(0.4),
 ):
     repair._p("Réception du fichier", 1)
     if method not in repair.METHODS:
@@ -114,8 +132,10 @@ async def do_repair(
         if ext not in ALLOWED:
             raise HTTPException(400, f"Format non supporté : {ext}. Acceptés : {sorted(ALLOWED)}")
         job = uuid.uuid4().hex[:12]
-        in_path = WORK / f"{job}_in{ext}"
-        in_path.write_bytes(await file.read())
+        try:
+            in_path = await run_in_threadpool(_store_upload, await file.read(), job, ext)
+        except Exception as e:
+            raise HTTPException(400, f"Impossible de lire le modèle : {e}")
         from_inspect = False
 
         # Stats AVANT + aperçu 3D du modèle d'origine (hors boucle d'event)
@@ -136,7 +156,9 @@ async def do_repair(
     available = {"pitch_ratio": pitch_ratio, "smooth": smooth,
                  "resolution": resolution, "close_mm": close_mm,
                  "hole_size": hole_size, "alpha_mm": alpha_mm,
-                 "offset_mm": offset_mm, "depth": depth}
+                 "offset_mm": offset_mm, "depth": depth,
+                 "size_mm": size_mm, "detail_mm": detail_mm,
+                 "min_thick_mm": min_thick_mm}
     kwargs = {p["name"]: available[p["name"]]
               for p in spec["params"] if p["name"] in available}
     try:
